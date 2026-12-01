@@ -24,7 +24,9 @@ There are two layers, both automatic, plus a manual button:
 | Layer | Trigger | What happens | Who sees it |
 | --- | --- | --- | --- |
 | **Server sync** (`.github/workflows/lms-sync.yml` → `scripts/lms-sync.js`) | Daily at 04:17 UTC, or **Actions → EHC LMS sync → Run workflow** | Lists the books on the EHC course page; any new `mod/book` is ingested (verbatim recommendation phrases, chapter provenance + SHA-256, screened 1–2-word tags), `npm test` runs, and only if it passes the change is committed to `master`. Vercel redeploys. | **Everyone**, after the deploy |
-| **In-browser check** (`app.js` → `/api/lms-proxy`) | Each page load, and the **Check for new guidelines** button | Same detection through a same-origin Vercel proxy (the LMS sends no CORS headers, so browsers cannot read it directly). New books become searchable immediately. | Only that browser, until the server sync publishes them |
+| **In-browser check** (`app.js`) | Each page load, and the **Check for new guidelines** button | Fetches the LMS directly from the browser (works from Egyptian networks); if that request fails it retries through the same-origin Vercel proxy `/api/lms-proxy`. New books become searchable immediately. | Only that browser, until the server sync publishes them |
+
+> The EHC LMS does not respond to Vercel's servers (tested Dec 2026), so the proxy is only a fallback; the direct browser route is the one that works for users in Egypt.
 
 Changes to **existing** guidelines (chapters added/removed) and books removed from the LMS are never applied automatically. The workflow opens a GitHub issue for review instead, so curated phrases are never overwritten by a scrape.
 

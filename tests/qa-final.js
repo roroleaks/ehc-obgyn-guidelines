@@ -141,6 +141,20 @@ server.listen(PORT, () => {
               if (mode === 'fail') {
                 return Promise.resolve({ ok: false, status: 503, text: function(){ return Promise.resolve(''); } });
               }
+              var viaProxy = String(url).indexOf('/api/lms-proxy') === 0;
+              // direct: browser reaches the LMS, Vercel proxy cannot (users in Egypt)
+              if (mode === 'direct') {
+                if (viaProxy) return Promise.resolve({ ok: false, status: 504, text: function(){ return Promise.resolve(''); } });
+                return Promise.resolve({ ok: true, status: 200, text: function(){ return Promise.resolve(html); } });
+              }
+              // proxy: direct request blocked (network/CORS), proxy succeeds
+              if (mode === 'proxy') {
+                window.__qaLmsCalls = (window.__qaLmsCalls || []).concat([viaProxy ? 'proxy' : 'direct']);
+                if (!viaProxy) return Promise.reject(new TypeError('Failed to fetch'));
+                return Promise.resolve({ ok: true, status: 200, text: function(){ return Promise.resolve(html); } });
+              }
+              // off: LMS unreachable on every route (deterministic, no real network)
+              return Promise.reject(new TypeError('Failed to fetch'));
             }
             return orig.apply(window, arguments);
           };
@@ -216,6 +230,20 @@ server.listen(PORT, () => {
         return { prov: prov, expected: expected };
       })()`);
       check(!!s2.expected && s2.prov.indexOf('Last LMS sync: ' + s2.expected) !== -1, 'T2 provenance sync time derived from the stored timestamp, not hardcoded');
+
+      // ---- T2b/T2c: direct-first routing with Vercel proxy fallback ----
+      for (const mode of ['direct', 'proxy']) {
+        await evalJS(ws, send, `(function(){ localStorage.setItem('__qa_lms_mode', '${mode}'); return true; })()`);
+        await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/index.html` });
+        await sleep(3000);
+        s = await evalJS(ws, send, `(function(){
+          var el=document.getElementById('sync-status');
+          return { cls: el.className, text: el.textContent.replace(/\\s+/g,' ').trim(), calls: window.__qaLmsCalls || [] };
+        })()`);
+        check(s.cls.indexOf('sync-status--ok') !== -1 && s.text.indexOf('up to date with EHC LMS') !== -1,
+          'T2 ' + mode + '-route sync succeeds: "' + s.text + '"');
+        if (mode === 'proxy') check(s.calls[0] === 'direct' && s.calls[1] === 'proxy', 'T2 proxy fallback only after the direct request failed: ' + s.calls.join(' -> '));
+      }
 
       // ---- T3: LMS sync FAILURE -> cached-data fallback, cards intact ----
       await evalJS(ws, send, `(function(){

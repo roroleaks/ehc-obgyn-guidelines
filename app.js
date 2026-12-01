@@ -1105,16 +1105,17 @@
     span.textContent = '\u00b7 ' + suffix;
   }
 
-  // The LMS sends no CORS headers, so a browser cannot read it directly.
-  // All LMS requests go through the same-origin Vercel proxy (api/lms-proxy.js).
+  // EHC LMS access order:
+  //   1. Direct from the browser. This works for users in Egypt (the LMS is
+  //      not reachable from many foreign networks, including Vercel's servers).
+  //   2. If the direct request throws (network/CORS/timeout), retry through the
+  //      same-origin Vercel proxy (api/lms-proxy.js).
+  // Whichever route succeeds first is remembered for the rest of the session.
   var LMS_PROXY = '/api/lms-proxy?url=';
-  function lmsRequestUrl(url) {
-    return /^https:\/\/lms\.ehc\.gov\.eg\//.test(url) ? LMS_PROXY + encodeURIComponent(url) : url;
-  }
+  var LMS_HOST_RE = /^https:\/\/lms\.ehc\.gov\.eg\//;
+  var lmsRoute = null; // null = unknown, 'direct' or 'proxy'
 
-  // fetch with a hard timeout so a slow or blocked LMS never hangs the UI.
-  function fetchWithTimeout(url, ms) {
-    url = lmsRequestUrl(url);
+  function rawFetchWithTimeout(url, ms) {
     if (typeof AbortController !== 'undefined') {
       var controller = new AbortController();
       var timer = setTimeout(function() { controller.abort(); }, ms);
@@ -1127,6 +1128,23 @@
       });
     }
     return fetch(url);
+  }
+
+  // fetch with a hard timeout so a slow or blocked LMS never hangs the UI.
+  function fetchWithTimeout(url, ms) {
+    if (!LMS_HOST_RE.test(url)) return rawFetchWithTimeout(url, ms);
+    var proxied = LMS_PROXY + encodeURIComponent(url);
+    if (lmsRoute === 'proxy') return rawFetchWithTimeout(proxied, ms);
+    return rawFetchWithTimeout(url, ms).then(function(res) {
+      lmsRoute = 'direct';
+      return res;
+    }, function(err) {
+      if (lmsRoute === 'direct') throw err;
+      return rawFetchWithTimeout(proxied, ms).then(function(res) {
+        if (res.ok) lmsRoute = 'proxy';
+        return res;
+      });
+    });
   }
 
   function mergeCachedAutoBooks() {

@@ -1,7 +1,7 @@
 // Vercel serverless function: same-origin proxy for the EHC LMS.
 //
-// Browsers cannot read lms.ehc.gov.eg directly (Moodle sends no CORS headers),
-// so the in-app "Check for updates" goes through this function. It only
+// Fallback route only: the app fetches lms.ehc.gov.eg directly first (works
+// from Egyptian networks) and uses this function when that request fails. It only
 // forwards the OB/GYN course page and mod/book pages/chapters; anything else
 // is refused. Responses are edge-cached for an hour so the LMS is not hit on
 // every page view.
