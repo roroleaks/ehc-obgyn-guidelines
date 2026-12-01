@@ -18,9 +18,11 @@ const HARNESSES = [
   { file: 'test-all-phrases.js', required: [/Issues: 0\b/] },
   { file: 'test-search4.js', markers: ['ALL SEARCH4 ASSERTIONS PASSED'] },
   { file: 'test-normal-labor.js', markers: ['PASS: normal labor validation tests passed!'] },
-  { file: 'test-all-tags-thorough.js', markers: ['ALL 203 TAGS PASSED WITH EXACT MATCHES!'] },
+  { file: 'test-all-tags-thorough.js', required: [/ALL \d+ TAGS PASSED WITH EXACT MATCHES!/] },
   { file: 'test-non-tag-clinical-queries.js', markers: ['ALL 15 NON-TAG CLINICAL QUERIES PASSED WITH EXACT RECOMMENDATIONS!'] },
   { file: 'test-sync.js', noFailLines: true },
+  { file: 'test-lms-proxy.js', markers: ['ALL LMS PROXY TESTS PASSED'] },
+  { file: 'test-lms-server-sync.js', markers: ['ALL LMS SERVER SYNC CHECKS PASSED'] },
   { file: 'test-sync-provenance-safety.js', markers: ['ALL SYNC PROVENANCE SAFETY CHECKS PASSED (100% OK)'] },
   // Browser (CDP) harnesses — self-start a local HTTP server + headless Chrome.
   { file: 'viewport-cdp.js', markers: ['ALL VIEWPORT CHECKS PASSED'] },

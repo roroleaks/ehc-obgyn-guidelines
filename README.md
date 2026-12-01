@@ -12,10 +12,21 @@ A fast, mobile-friendly search app for the **Egyptian Health Council (EHC) Obste
 - **Word highlighting** — every searched word is highlighted in the results, in both spelling variants.
 - **Related-tag suggestion chips** — each result shows up to 6 tags most relevant to that phrase, with the searched tag always first. Click any chip to jump to that tag's results.
 - **Recommendation type badges** — the guideline strength/type (e.g., `(Conditional)`, `(Strong)`, `(GPS)`, `(Context-specific recommendation)`) is displayed as a color-coded badge.
-- **Full tag cloud** — 162 curated tag words, all verified to return results. Click to filter.
-- **Live auto-sync with EHC LMS** — the app periodically checks the EHC course for newly published guideline books, ingests them in the browser, and makes them searchable immediately (stored locally in your browser).
+- **A–Z tag word cards** — 254 curated tag words (101 single words, 153 two-word medical expressions) laid out as coloured letter cards with a large capital letter and an A–Z jump strip. Every two-word tag is verified to occur as a real expression in the guideline text (`tests/test-all-tags-thorough.js`).
+- **Self-updating from the EHC LMS** — see [How guideline updates reach users](#how-guideline-updates-reach-users).
 - **Mobile optimized** — safe-area insets, large tap targets, `viewport-fit=cover`, PWA metadata, and a layout that works from phones to desktops.
 - **Dark mode** — automatically adapts to the system color scheme.
+
+## How guideline updates reach users
+
+There are two layers, both automatic, plus a manual button:
+
+| Layer | Trigger | What happens | Who sees it |
+| --- | --- | --- | --- |
+| **Server sync** (`.github/workflows/lms-sync.yml` → `scripts/lms-sync.js`) | Daily at 04:17 UTC, or **Actions → EHC LMS sync → Run workflow** | Lists the books on the EHC course page; any new `mod/book` is ingested (verbatim recommendation phrases, chapter provenance + SHA-256, screened 1–2-word tags), `npm test` runs, and only if it passes the change is committed to `master`. Vercel redeploys. | **Everyone**, after the deploy |
+| **In-browser check** (`app.js` → `/api/lms-proxy`) | Each page load, and the **Check for new guidelines** button | Same detection through a same-origin Vercel proxy (the LMS sends no CORS headers, so browsers cannot read it directly). New books become searchable immediately. | Only that browser, until the server sync publishes them |
+
+Changes to **existing** guidelines (chapters added/removed) and books removed from the LMS are never applied automatically. The workflow opens a GitHub issue for review instead, so curated phrases are never overwritten by a scrape.
 
 ## Clinical Reference Aid & Currency Policy
 
@@ -61,7 +72,9 @@ The app is fully static — no build step and no backend. `guidelines.json` is t
 | `index.html` | App shell and layout |
 | `styles.css` | Responsive styling, dark mode support |
 | `app.js` | Search engine, highlighting, tag suggestions, auto-sync |
-| `guidelines.json` | The curated dataset: 10 guidelines, 290 recommendation phrases, 162 tag words |
+| `guidelines.json` | The curated dataset: 11 guidelines, 337 recommendation phrases, 254 tag words |
+| `api/lms-proxy.js` | Vercel function: allow-listed, edge-cached proxy to the EHC course/book pages |
+| `scripts/lms-sync.js` | Server-side LMS sync used by the daily workflow |
 | `vercel.json` | Deployment & cache-control configuration |
 
 `guidelines.json` structure:

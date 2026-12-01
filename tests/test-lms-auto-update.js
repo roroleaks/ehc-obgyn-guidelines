@@ -167,7 +167,7 @@ server.listen(PORT, async () => {
           var newBookHtml = ${newBookHtmlEscaped};
 
           window.fetch = function(url, opts) {
-            var u = String(url);
+            var u = decodeURIComponent(String(url));
             if (u.indexOf('course/view.php?id=38') !== -1) {
               return Promise.resolve({
                 ok: true,
@@ -256,7 +256,7 @@ server.listen(PORT, async () => {
 
     ok(job1Data.hasMembraneSweepingTag, 'Job 1: "Membrane Sweeping" automatically added to tag words after screening');
     ok(job1Data.membraneTagBtnExists, 'Job 1: Clickable tag button for "Membrane Sweeping" rendered in DOM');
-    ok(job1Data.totalTags > 203, `Job 1: Total tag words increased from 203 baseline (current: ${job1Data.totalTags})`);
+    ok(job1Data.totalTags > DATA.allTags.length, `Job 1: Total tag words increased from ${DATA.allTags.length} baseline (current: ${job1Data.totalTags})`);
     ok(!job1Data.newTagsHaveActionVerbs, 'Job 1 Screening: Action verbs (Recommend, Offer, Assess) strictly rejected from new tags');
     ok(!job1Data.newTagsHaveGenericWords, 'Job 1 Screening: Generic terms (Women, Guideline, Evidence) strictly rejected from new tags');
     ok(!job1Data.newTagsHaveLongTags, 'Job 1 Screening: All new tags strictly obey the maximum 2-word clinical boundary');

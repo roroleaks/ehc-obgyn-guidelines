@@ -93,7 +93,7 @@ server.listen(PORT, () => {
         (function(){
           var orig = window.fetch;
           window.fetch = function(url){
-            var u = String(url);
+            var u = decodeURIComponent(String(url));
             if (u.indexOf('lms.ehc.gov.eg') !== -1) {
               var mode = 'off', html = '';
               try { mode = localStorage.getItem('__ehc_lms_mode') || 'off'; } catch(e){}

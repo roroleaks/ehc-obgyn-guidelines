@@ -130,7 +130,7 @@ server.listen(PORT, () => {
           if (window.__qaInjected) return; window.__qaInjected = true;
           var orig = window.fetch;
           window.fetch = function(url){
-            if (String(url).indexOf('lms.ehc.gov.eg') !== -1) {
+            if (decodeURIComponent(String(url)).indexOf('lms.ehc.gov.eg') !== -1) {
               var mode = '';
               var html = '';
               try { mode = localStorage.getItem('__qa_lms_mode') || 'off'; } catch(e){}

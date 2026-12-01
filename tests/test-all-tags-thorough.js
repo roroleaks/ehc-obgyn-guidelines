@@ -149,8 +149,41 @@ console.log(`Tags with >=1 exact phrase match: ${passCount}`);
 console.log(`Tags with 0 results: ${zeroTags.length}`);
 console.log(`Multi-word tags count: ${multiWordTags.length}`);
 
-if (zeroTags.length > 0) {
-  console.error(`\nZero result tags details:`, zeroTags);
+// Two-word medical expressions must exist as a real expression in the source text:
+// both words within a 2-word window (either order, e.g. "induction of labor" for
+// "Labor Induction"), not merely scattered across a long phrase. No prefix fallback.
+const fragmentTags = [];
+const nonExpressionTags = [];
+const NOISE_LEAD = /^(of|and|or|the|to|in|for|with|a|an)$/i;
+function nearForms(w) { return wordForms(w).map(escapeRegex).join('|'); }
+multiWordTags.forEach(tag => {
+  const ws = tag.replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean).map(normalizeForMatch);
+  if (tag.trim().split(/\s+/).length > 2) fragmentTags.push(tag + ' (more than 2 words)');
+  if (ws.some(w => NOISE_LEAD.test(w))) fragmentTags.push(tag + ' (function word)');
+  if (ws.length < 2) return;
+  const a = nearForms(ws[0]), b = nearForms(ws[ws.length - 1]);
+  const gap = '(?:[^a-z0-9]+[a-z0-9\\-]+){0,2}[^a-z0-9]+';
+  const re = new RegExp('(^|[^a-z0-9])(?:(?:' + a + ')' + gap + '(?:' + b + ')|(?:' + b + ')' + gap + '(?:' + a + '))($|[^a-z0-9])');
+  if (!allPhrases.some(item => re.test(normalizeForMatch(item.phrase)))) nonExpressionTags.push(tag);
+});
+// Spelling/plural duplicates (Sulphate/Sulfate, Caesarean/Cesarean, Corticosteroid/Corticosteroids).
+// Abbreviation + expansion pairs (PPH / Postpartum Hemorrhage) are intentional and allowed.
+const dupSeen = {};
+const duplicateTags = [];
+g.allTags.forEach(t => {
+  const key = t.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
+    .map(w => normalizeForMatch(w).replace(/sulph/g, 'sulf').replace(/s$/, '')).join(' ');
+  if (dupSeen[key]) duplicateTags.push(dupSeen[key] + ' / ' + t); else dupSeen[key] = t;
+});
+console.log(`Two-word tags that are not real expressions in the text: ${nonExpressionTags.length}`);
+console.log(`Fragment / malformed tags: ${fragmentTags.length}`);
+console.log(`Spelling-duplicate tags: ${duplicateTags.length}`);
+nonExpressionTags.forEach(t => console.log(`[FAIL EXPRESSION] "${t}" never appears as an expression in any phrase`));
+fragmentTags.forEach(t => console.log(`[FAIL FRAGMENT] ${t}`));
+duplicateTags.forEach(t => console.log(`[FAIL DUPLICATE] ${t}`));
+
+if (zeroTags.length > 0 || nonExpressionTags.length || fragmentTags.length || duplicateTags.length) {
+  if (zeroTags.length) console.error(`\nZero result tags details:`, zeroTags);
   process.exit(1);
 } else {
   console.log(`\nALL ${g.allTags.length} TAGS PASSED WITH EXACT MATCHES!`);

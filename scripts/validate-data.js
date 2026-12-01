@@ -19,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const APP_ROOT = path.join(__dirname, '..');
+const APP_ROOT = process.env.EHC_APP_ROOT || path.join(__dirname, '..');
 const INVENTORY_FILE = path.join(APP_ROOT, 'data', 'ehc-inventory.json');
 const GUIDELINES_FILE = path.join(APP_ROOT, 'guidelines.json');
 const PROVENANCE_FILE = path.join(APP_ROOT, 'data', 'phrase-provenance.json');
@@ -61,16 +61,19 @@ const snapshot = JSON.parse(fs.readFileSync(SNAPSHOT_FILE, 'utf8'));
 console.log('1. Auditing EHC Course Inventory...');
 if (inventory.courseId !== 38) fail(`Expected courseId 38, got ${inventory.courseId}`);
 if (inventory.sectionId !== 186) fail(`Expected sectionId 186, got ${inventory.sectionId}`);
-if (inventory.expectedBookCount !== 11) fail(`Expected 11 books, got ${inventory.expectedBookCount}`);
-if (!Array.isArray(inventory.books) || inventory.books.length !== 11) {
-  fail(`Inventory books array must have exactly 11 books, found ${inventory.books ? inventory.books.length : 0}`);
+// The 11 audited books are the baseline; scripts/lms-sync.js may append newly
+// published EHC books, so the count is read from the inventory itself.
+const BOOK_COUNT = inventory.expectedBookCount;
+if (!Number.isInteger(BOOK_COUNT) || BOOK_COUNT < 11) fail(`Expected at least 11 books, got ${BOOK_COUNT}`);
+if (!Array.isArray(inventory.books) || inventory.books.length !== BOOK_COUNT) {
+  fail(`Inventory books array must have exactly ${BOOK_COUNT} books, found ${inventory.books ? inventory.books.length : 0}`);
 }
 
 const expectedBookIds = new Set(inventory.books.map(b => b.bookId));
 
 // Check guidelines.json matches inventory
-if (guidelines.guidelines.length !== 11) {
-  fail(`guidelines.json has ${guidelines.guidelines.length} guidelines; expected 11`);
+if (guidelines.guidelines.length !== BOOK_COUNT) {
+  fail(`guidelines.json has ${guidelines.guidelines.length} guidelines; expected ${BOOK_COUNT}`);
 }
 
 let declaredPhrasesCount = 0;
@@ -210,7 +213,7 @@ if (errors.length > 0) {
   process.exit(1);
 } else {
   console.log(`DATA & PROVENANCE VALIDATION PASSED (100% OK)`);
-  console.log(`  - 11 Verified EHC Guideline Books`);
+  console.log(`  - ${BOOK_COUNT} Verified EHC Guideline Books`);
   console.log(`  - ${totalActivePhrases} Documented Clinical Phrases with Provenance`);
   console.log(`  - ${quarantinedPhrases.size} Unverified Phrases Quarantined`);
   console.log(`  - 0 Non-Guideline Modules, 0 Login Leaks, 0 Hash Collisions`);

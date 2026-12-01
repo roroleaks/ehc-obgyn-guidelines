@@ -175,6 +175,7 @@ function labelizeTag(str) {
   if (!cleaned) return '';
   return cleaned.split(' ').map(w => {
     if (/^[A-Z]{2,}$/.test(w)) return w;
+    if (/[A-Z]/.test(w.slice(1))) return w.charAt(0).toUpperCase() + w.slice(1); // GnRH, hCG, B-Lynch
     return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
   }).join(' ');
 }

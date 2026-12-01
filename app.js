@@ -225,6 +225,10 @@
     allTags = allTags.sort(function(a, b) { return a.localeCompare(b); });
   }
 
+  // Each letter card gets its own hue so the A–Z index reads as distinct,
+  // colourful cards. Hues cycle through a fixed, contrast-checked palette.
+  var LETTER_HUES = [205, 160, 28, 265, 340, 190, 45, 120, 300, 12, 230, 85];
+
   function renderTags() {
     // Group allTags alphabetically by first character
     var groups = {};
@@ -240,43 +244,46 @@
     });
     letters.sort(function(a, b) { return a.localeCompare(b); });
 
+    function hueFor(letter) {
+      var code = letter === '#' ? 0 : letter.charCodeAt(0) - 65;
+      return LETTER_HUES[code % LETTER_HUES.length];
+    }
+
     var html = '';
 
-    // Alphabet Quick Nav bar with Expand/Collapse All
-    html += '<div class="tags-alphabet-nav" role="toolbar" aria-label="Alphabetical tag letter index">';
-    html += '<span class="tags-nav-label">Jump to:</span>';
+    // A–Z quick-jump strip (one coloured button per letter that has tags)
+    html += '<nav class="tags-alphabet-nav" aria-label="Jump to tag letter">';
     letters.forEach(function(letter) {
-      html += '<button type="button" class="alpha-nav-btn" data-target-letter="' + escapeHtml(letter) + '" aria-label="Jump to letter ' + escapeHtml(letter) + '">' + escapeHtml(letter) + '</button>';
+      html += '<button type="button" class="alpha-nav-btn" style="--card-hue:' + hueFor(letter) + '" data-target-letter="' +
+        escapeHtml(letter) + '" aria-label="Jump to letter ' + escapeHtml(letter) + '">' + escapeHtml(letter) + '</button>';
     });
-    html += '<div class="tags-nav-actions">';
-    html += '<button type="button" class="tags-action-btn" id="tags-expand-all">Expand all</button>';
-    html += '<button type="button" class="tags-action-btn" id="tags-collapse-all">Collapse all</button>';
-    html += '</div>';
-    html += '</div>';
+    html += '</nav>';
 
-    // Letter Drop Menus (<details class="tag-letter-group">)
+    // Letter cards: big capital letter + word count, tag chips inside
+    html += '<div class="tag-cards">';
     var globalIdx = 0;
-    letters.forEach(function(letter, lIdx) {
+    letters.forEach(function(letter) {
       var tagsInLetter = groups[letter];
-      var isOpen = (lIdx === 0 || letter === 'A');
-      html += '<details class="tag-letter-group" data-letter="' + escapeHtml(letter) + '"' + (isOpen ? ' open' : '') + '>';
-      html += '<summary class="tag-letter-summary" aria-label="Letter ' + escapeHtml(letter) + ', ' + tagsInLetter.length + (tagsInLetter.length === 1 ? ' word' : ' words') + '">';
-      html += '<div class="tag-letter-left">';
-      html += '<span class="tag-letter-badge">' + escapeHtml(letter) + '</span>';
-      html += '<span class="tag-letter-title">Letter ' + escapeHtml(letter) + '</span>';
-      html += '<span class="tag-letter-count">' + tagsInLetter.length + ' ' + (tagsInLetter.length === 1 ? 'word' : 'words') + '</span>';
-      html += '</div>';
-      html += '<span class="tag-letter-chevron" aria-hidden="true"></span>';
-      html += '</summary>';
-      html += '<div class="tag-letter-words">';
+      var countLabel = tagsInLetter.length + (tagsInLetter.length === 1 ? ' word' : ' words');
+      var headingId = 'tag-card-' + (letter === '#' ? 'num' : letter);
+      html += '<section class="tag-card" data-letter="' + escapeHtml(letter) + '" style="--card-hue:' + hueFor(letter) +
+        '" aria-labelledby="' + headingId + '">';
+      html += '<header class="tag-card-head">';
+      html += '<h3 class="tag-card-letter" id="' + headingId + '" aria-label="Letter ' + escapeHtml(letter) + ', ' + countLabel + '">' +
+        escapeHtml(letter) + '</h3>';
+      html += '<span class="tag-card-count" aria-hidden="true">' + countLabel + '</span>';
+      html += '</header>';
+      html += '<div class="tag-card-words">';
       tagsInLetter.forEach(function(tag) {
-        html += '<button type="button" class="tag-btn" data-tag="' + escapeHtml(tag) +
+        var multi = /\s/.test(tag.trim());
+        html += '<button type="button" class="tag-btn' + (multi ? ' tag-btn--expr' : '') + '" data-tag="' + escapeHtml(tag) +
           '" aria-pressed="false" tabindex="' + (globalIdx === 0 ? '0' : '-1') + '">' + escapeHtml(tag) + '</button>';
         globalIdx++;
       });
       html += '</div>';
-      html += '</details>';
+      html += '</section>';
     });
+    html += '</div>';
 
     tagsContainer.innerHTML = html;
 
@@ -300,41 +307,25 @@
       tbs[0].tabIndex = 0;
     }
 
-    // Attach listeners to Alphabet Quick Nav buttons
+    // A–Z strip: scroll to the letter card and focus its first tag
     Array.prototype.forEach.call(tagsContainer.querySelectorAll('.alpha-nav-btn'), function(navBtn) {
       navBtn.addEventListener('click', function() {
         var letter = navBtn.getAttribute('data-target-letter');
-        var group = tagsContainer.querySelector('.tag-letter-group[data-letter="' + letter + '"]');
-        if (group) {
-          group.open = true;
-          group.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-          var firstTag = group.querySelector('.tag-btn');
-          if (firstTag) {
-            Array.prototype.forEach.call(tbs, function(b) { b.tabIndex = -1; });
-            firstTag.tabIndex = 0;
-            firstTag.focus();
-          }
+        var card = tagsContainer.querySelector('.tag-card[data-letter="' + letter + '"]');
+        if (!card) return;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        card.classList.remove('tag-card--flash');
+        void card.offsetWidth;
+        card.classList.add('tag-card--flash');
+        var firstTag = card.querySelector('.tag-btn');
+        if (firstTag) {
+          Array.prototype.forEach.call(tbs, function(b) { b.tabIndex = -1; });
+          firstTag.tabIndex = 0;
+          firstTag.focus({ preventScroll: true });
         }
       });
     });
-
-    // Expand all / Collapse all listeners
-    var expandAllBtn = document.getElementById('tags-expand-all');
-    var collapseAllBtn = document.getElementById('tags-collapse-all');
-    if (expandAllBtn) {
-      expandAllBtn.addEventListener('click', function() {
-        Array.prototype.forEach.call(tagsContainer.querySelectorAll('.tag-letter-group'), function(g) {
-          g.open = true;
-        });
-      });
-    }
-    if (collapseAllBtn) {
-      collapseAllBtn.addEventListener('click', function() {
-        Array.prototype.forEach.call(tagsContainer.querySelectorAll('.tag-letter-group'), function(g) {
-          g.open = false;
-        });
-      });
-    }
 
     syncTagsToggle();
   }
@@ -348,10 +339,6 @@
     else {
       var idx = Array.prototype.indexOf.call(tbs, current);
       target = tbs[(idx + dir + tbs.length) % tbs.length];
-    }
-    var parentDetails = target.closest('details');
-    if (parentDetails && !parentDetails.open) {
-      parentDetails.open = true;
     }
     Array.prototype.forEach.call(tbs, function(b) { b.tabIndex = -1; });
     target.tabIndex = 0;
@@ -1053,7 +1040,11 @@
   var LAST_SYNC_KEY = 'ehc_last_sync_v1';
   var LMS_TIMEOUT_MS = 12000;
   var syncStatusEl = document.getElementById('sync-status');
+  var checkUpdatesBtn = document.getElementById('check-updates');
   var syncInProgress = false;
+  if (checkUpdatesBtn) {
+    checkUpdatesBtn.addEventListener('click', function() { syncWithLms(); });
+  }
 
   // cls is one of: 'syncing', 'ok', 'error' — drives the status dot color.
   function setSyncStatus(msg, cls) {
@@ -1114,8 +1105,16 @@
     span.textContent = '\u00b7 ' + suffix;
   }
 
+  // The LMS sends no CORS headers, so a browser cannot read it directly.
+  // All LMS requests go through the same-origin Vercel proxy (api/lms-proxy.js).
+  var LMS_PROXY = '/api/lms-proxy?url=';
+  function lmsRequestUrl(url) {
+    return /^https:\/\/lms\.ehc\.gov\.eg\//.test(url) ? LMS_PROXY + encodeURIComponent(url) : url;
+  }
+
   // fetch with a hard timeout so a slow or blocked LMS never hangs the UI.
   function fetchWithTimeout(url, ms) {
+    url = lmsRequestUrl(url);
     if (typeof AbortController !== 'undefined') {
       var controller = new AbortController();
       var timer = setTimeout(function() { controller.abort(); }, ms);
@@ -1226,12 +1225,20 @@
     } catch (e) { /* ignore */ }
   }
 
+  function setCheckButtonBusy(busy) {
+    if (!checkUpdatesBtn) return;
+    checkUpdatesBtn.disabled = busy;
+    checkUpdatesBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    checkUpdatesBtn.textContent = busy ? 'Checking…' : 'Check for new guidelines';
+  }
+
   function syncWithLms() {
     if (!guidelinesData) return;
     if (syncInProgress) return;
 
     setSyncStatus('Checking EHC LMS for new guidelines…', 'syncing');
     syncInProgress = true;
+    setCheckButtonBusy(true);
 
     fetchWithTimeout(LMS_COURSE_URL, LMS_TIMEOUT_MS)
       .then(function(res) {
@@ -1292,6 +1299,7 @@
 
         // Request completed and parsed successfully -> only now is "up to date" truthful.
         syncInProgress = false;
+        setCheckButtonBusy(false);
         setSyncStatus(
           'Live sync succeeded — up to date with EHC LMS (' + order.length + ' guidelines).' +
           (syncTime ? ' ' + syncTime + '.' : ''),
@@ -1301,6 +1309,7 @@
       .catch(function(err) {
         // A failed sync never touches or clears the locally stored guidelines.
         syncInProgress = false;
+        setCheckButtonBusy(false);
         console.error('LMS sync failed:', err && err.message ? err.message : err);
         var label = lastSyncLabel();
         setSyncStatus(
@@ -1315,11 +1324,15 @@
     skipped = skipped || 0;
     if (i >= books.length) {
       syncInProgress = false;
+      setCheckButtonBusy(false);
       var added = books.length - skipped;
       var msg = 'Sync completed — ' + added + ' new guideline(s) added and indexed.';
       if (skipped > 0) {
         msg = 'Sync completed — added ' + added + ' of ' + books.length + ' guideline(s).';
       }
+      // Browser import is immediate but local; the daily server sync
+      // (.github/workflows/lms-sync.yml) publishes it for every user.
+      if (added > 0) msg += ' Searchable now in this browser; the site-wide update is published by the daily EHC sync.';
       setSyncStatus(msg + (syncTime ? ' ' + syncTime + '.' : ''), 'ok');
       return;
     }
@@ -1659,6 +1672,8 @@
     if (!cleaned) return '';
     return cleaned.split(' ').map(function(w) {
       if (isAbbreviation(w)) return w;
+      // Keep source casing for mixed-case clinical tokens (GnRH, hCG, B-Lynch, Anti-D).
+      if (/[A-Z]/.test(w.slice(1))) return w.charAt(0).toUpperCase() + w.slice(1);
       return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
     }).join(' ');
   }
