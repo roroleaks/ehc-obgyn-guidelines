@@ -21,7 +21,10 @@
  *   node scripts/lms-sync.js            # check + apply new books
  *   node scripts/lms-sync.js --dry-run  # check only, write nothing
  *
- * Env (used by tests): EHC_APP_ROOT (data root), LMS_BASE (LMS origin + /lms).
+ * Env: EHC_APP_ROOT (data root), LMS_BASE (LMS origin + /lms), LMS_PROXY
+ * (optional relay, called as LMS_PROXY?url=<lms url>), LMS_ATTEMPTS,
+ * LMS_RETRY_DELAY_MS.
+ * Exit codes: 0 ok, 1 error, 75 LMS unreachable (nothing changed).
  * Writes `changed`, `new_books`, `changed_books` to $GITHUB_OUTPUT when set.
  */
 'use strict';
@@ -49,16 +52,70 @@ const writeJson = (f, d) => fs.writeFileSync(f, JSON.stringify(d, null, 2) + '\n
 const sha256 = s => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 const publicUrl = u => u.replace(LMS_BASE, PUBLIC_LMS);
 
-async function fetchText(url) {
+// The EHC LMS (all of ehc.gov.eg) only answers Egyptian networks: from GitHub's
+// runners and Vercel's US region the TCP connection just times out
+// ("fetch failed"). Try direct a few times, then the optional relay in
+// LMS_PROXY (e.g. https://<app>/api/lms-proxy), and if every route is a
+// network failure raise an `unreachable` error so the caller can exit with
+// EXIT_UNREACHABLE (the workflow treats that as "skipped", not a failure).
+const LMS_PROXY = (process.env.LMS_PROXY || '').trim();
+const ATTEMPTS = Math.max(1, parseInt(process.env.LMS_ATTEMPTS || '3', 10));
+const RETRY_DELAY_MS = Math.max(0, parseInt(process.env.LMS_RETRY_DELAY_MS || '3000', 10));
+const EXIT_UNREACHABLE = 75; // EX_TEMPFAIL
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const describeErr = e => {
+  const c = e && e.cause;
+  return e.name === 'AbortError' ? `timed out after ${TIMEOUT_MS / 1000}s` : (c && (c.code || c.message)) ? `${e.message} (${c.code || c.message})` : e.message;
+};
+
+async function fetchOnce(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'EHC-OBGYN-Guidelines-Sync/2.0' } });
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+    let res;
+    try {
+      res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'EHC-OBGYN-Guidelines-Sync/2.0' } });
+    } catch (e) {
+      const err = new Error(describeErr(e));
+      err.network = true;
+      throw err;
+    }
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status} for ${url}`);
+      // the relay answers 502/504 when it cannot reach the LMS either
+      err.network = res.status === 502 || res.status === 503 || res.status === 504;
+      throw err;
+    }
     return await res.text();
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchText(url) {
+  const errors = [];
+  for (let i = 1; i <= ATTEMPTS; i++) {
+    try {
+      return await fetchOnce(url);
+    } catch (e) {
+      errors.push(`direct #${i}: ${e.message}`);
+      if (!e.network) throw e;
+      if (i < ATTEMPTS) await sleep(RETRY_DELAY_MS * i);
+    }
+  }
+  if (LMS_PROXY) {
+    const via = LMS_PROXY + (LMS_PROXY.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(publicUrl(url));
+    try {
+      return await fetchOnce(via);
+    } catch (e) {
+      errors.push(`relay: ${e.message}`);
+      if (!e.network) throw e;
+    }
+  }
+  const err = new Error(`EHC LMS unreachable (${errors.join('; ')})`);
+  err.unreachable = true;
+  throw err;
 }
 
 function decodeEntities(s) {
@@ -365,6 +422,12 @@ async function main() {
 
 if (require.main === module) {
   main().catch(err => {
+    if (err.unreachable) {
+      console.warn('[lms-sync] SKIPPED:', err.message);
+      summary(`## EHC LMS sync skipped\n\nThe EHC LMS could not be reached from this runner (it only answers Egyptian networks). Nothing was changed.\n\n${err.message}`);
+      setOutput('unreachable', 'true');
+      process.exit(EXIT_UNREACHABLE);
+    }
     console.error('[lms-sync] FAILED:', err.message);
     summary(`## EHC LMS sync failed\n\n${err.message}`);
     process.exit(1);

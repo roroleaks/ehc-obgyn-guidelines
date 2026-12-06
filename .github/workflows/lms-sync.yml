@@ -1,15 +1,16 @@
 name: EHC LMS sync
 
-# Site-wide self-update. Once a day (and on demand from the Actions tab) this
-# checks the EHC OB/GYN course for newly published guideline books. A new book
+# Site-wide self-update, run MANUALLY from the Actions tab ("Run workflow").
+# ehc.gov.eg only answers Egyptian networks, so a scheduled run from GitHub's
+# runners always times out; the daily schedule was removed. Alternative: run
+# `node scripts/lms-sync.js` locally from an Egyptian connection, then
+# `npm test` and commit. This checks the EHC OB/GYN course for newly published guideline books. A new book
 # is ingested into guidelines.json + provenance, the full QA suite runs, and
 # only if everything passes the update is committed to master — Vercel then
 # redeploys and every user gets the new guideline and its tag words.
 # Changes to EXISTING guidelines are never auto-applied: an issue is opened.
 
 on:
-  schedule:
-    - cron: '17 4 * * *'   # daily 04:17 UTC (06:17 Cairo)
   workflow_dispatch:
     inputs:
       dry_run:
@@ -40,7 +41,21 @@ jobs:
 
       - name: Check EHC LMS and ingest new guidelines
         id: sync
-        run: node scripts/lms-sync.js ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          # Relay tried after direct attempts fail. ehc.gov.eg only answers
+          # Egyptian networks, so set the LMS_PROXY repository variable to a
+          # relay that can reach it (e.g. one hosted in Egypt); the default
+          # is the app's own Vercel proxy.
+          LMS_PROXY: ${{ vars.LMS_PROXY || 'https://ehc-obgyn-gl.vercel.app/api/lms-proxy' }}
+        run: |
+          set +e
+          node scripts/lms-sync.js ${{ inputs.dry_run && '--dry-run' || '' }}
+          code=$?
+          if [ "$code" -eq 75 ]; then
+            echo "::warning title=EHC LMS unreachable::lms.ehc.gov.eg did not answer from this runner (it only answers Egyptian networks). Sync skipped; nothing changed."
+            exit 0
+          fi
+          exit $code
 
       - name: Locate Chrome for browser QA
         if: steps.sync.outputs.changed == 'true'

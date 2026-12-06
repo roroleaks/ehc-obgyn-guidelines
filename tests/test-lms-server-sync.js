@@ -156,8 +156,10 @@ function run(script, env, args = []) {
 
     const dir2 = tempCopy();
     const orig = fs.readFileSync(path.join(dir2, 'guidelines.json'), 'utf8');
-    const r3 = await run('lms-sync.js', { EHC_APP_ROOT: dir2, LMS_BASE: 'http://127.0.0.1:1/lms' });
-    ok(r3.code !== 0, 'unreachable LMS -> non-zero exit');
+    const out3 = path.join(dir2, 'out3.txt');
+    const r3 = await run('lms-sync.js', { EHC_APP_ROOT: dir2, LMS_BASE: 'http://127.0.0.1:1/lms', LMS_PROXY: 'http://127.0.0.1:1/api/lms-proxy', LMS_ATTEMPTS: '2', LMS_RETRY_DELAY_MS: '10', GITHUB_OUTPUT: out3 });
+    ok(r3.code === 75, 'unreachable LMS (direct + relay) -> exit 75 (skipped)');
+    ok(/unreachable=true/.test(fs.existsSync(out3) ? fs.readFileSync(out3, 'utf8') : ''), 'unreachable LMS -> unreachable=true output');
     ok(fs.readFileSync(path.join(dir2, 'guidelines.json'), 'utf8') === orig, 'unreachable LMS -> data untouched');
     fs.rmSync(dir2, { recursive: true, force: true });
   } finally {
